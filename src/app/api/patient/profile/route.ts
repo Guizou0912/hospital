@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { getCurrentUser } from '@/lib/auth'
 import { db } from '@/lib/db'
-import { Gender } from '@prisma/client'
+import bcrypt from 'bcryptjs'
 
 export async function GET(request: NextRequest) {
   try {
@@ -21,7 +21,23 @@ export async function GET(request: NextRequest) {
       )
     }
 
-    if (!user.patient) {
+    const patient = await db.patient.findUnique({
+      where: { userId: user.id },
+      include: {
+        user: {
+          select: {
+            id: true,
+            email: true,
+            name: true,
+            phone: true,
+            createdAt: true,
+            updatedAt: true
+          }
+        }
+      }
+    })
+
+    if (!patient) {
       return NextResponse.json(
         { error: 'Patient profile not found' },
         { status: 404 }
@@ -29,7 +45,18 @@ export async function GET(request: NextRequest) {
     }
 
     return NextResponse.json({
-      patient: user.patient
+      patient: {
+        id: patient.id,
+        userId: patient.userId,
+        dateOfBirth: patient.dateOfBirth,
+        gender: patient.gender,
+        address: patient.address,
+        emergencyContact: patient.emergencyContact,
+        bloodType: patient.bloodType,
+        allergies: patient.allergies,
+        medicalHistory: patient.medicalHistory,
+        user: patient.user
+      }
     })
 
   } catch (error) {
@@ -59,14 +86,9 @@ export async function PUT(request: NextRequest) {
       )
     }
 
-    if (!user.patient) {
-      return NextResponse.json(
-        { error: 'Patient profile not found' },
-        { status: 404 }
-      )
-    }
-
     const {
+      name,
+      phone,
       dateOfBirth,
       gender,
       address,
@@ -76,22 +98,41 @@ export async function PUT(request: NextRequest) {
       medicalHistory
     } = await request.json()
 
-    // Update patient profile
-    const updatedPatient = await db.patient.update({
-      where: { id: user.patient.id },
+    // Update user information
+    const updatedUser = await db.user.update({
+      where: { id: user.id },
       data: {
-        dateOfBirth: dateOfBirth ? new Date(dateOfBirth) : null,
-        gender: gender ? gender as Gender : null,
-        address: address || null,
-        emergencyContact: emergencyContact || null,
-        bloodType: bloodType || null,
-        allergies: allergies || null,
-        medicalHistory: medicalHistory || null
+        ...(name && { name }),
+        ...(phone !== undefined && { phone })
+      },
+      select: {
+        id: true,
+        email: true,
+        name: true,
+        phone: true,
+        role: true,
+        createdAt: true,
+        updatedAt: true
+      }
+    })
+
+    // Update patient information
+    const updatedPatient = await db.patient.update({
+      where: { userId: user.id },
+      data: {
+        ...(dateOfBirth !== undefined && { dateOfBirth: dateOfBirth ? new Date(dateOfBirth) : null }),
+        ...(gender !== undefined && { gender: gender || null }),
+        ...(address !== undefined && { address: address || null }),
+        ...(emergencyContact !== undefined && { emergencyContact: emergencyContact || null }),
+        ...(bloodType !== undefined && { bloodType: bloodType || null }),
+        ...(allergies !== undefined && { allergies: allergies || null }),
+        ...(medicalHistory !== undefined && { medicalHistory: medicalHistory || null })
       }
     })
 
     return NextResponse.json({
       message: 'Profile updated successfully',
+      user: updatedUser,
       patient: updatedPatient
     })
 
